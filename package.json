@@ -1,0 +1,28 @@
+{
+  "name": "pyrocam",
+  "version": "1.0.0",
+  "description": "Burn the chat: OpenUI Lang streamed into your webcam, operated with bare hands",
+  "scripts": {
+    "dev": "node server.mjs --dev",
+    "build": "vite build",
+    "start": "node server.mjs",
+    "typecheck": "tsc --noEmit",
+    "postinstall": "node scripts/setup.mjs",
+    "setup": "node scripts/setup.mjs"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "module",
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.20.0",
+    "@mediapipe/tasks-vision": "^1.4.0",
+    "@openuidev/lang-core": "^1.3.0",
+    "ws": "^8.23.2",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "typescript": "^7.0.2",
+    "vite": "^8.4.2"
+  }
+}

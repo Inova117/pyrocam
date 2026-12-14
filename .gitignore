@@ -1,0 +1,9 @@
+node_modules
+dist
+.env
+public/mediapipe
+public/models
+scratch
+*.mp4
+*.y4m
+*.webm
