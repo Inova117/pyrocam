@@ -742,6 +742,21 @@ async function boot() {
           : `Model: <b>${escapeHtml(s.model)}</b> via ${s.provider}${s.provider === "anthropic" ? ` · effort ${s.effort}` : ""}`;
     })
     .catch(() => {});
+  requestAnimationFrame(frame);
+  await startCamera();
+  // the camera can come back later (privacy switch, USB replug): pick it up without a reload
+  navigator.mediaDevices?.addEventListener?.("devicechange", () => {
+    if (!camOk) startCamera();
+  });
+  camBtn.addEventListener("click", () => startCamera());
+}
+
+const camBtn = $<HTMLButtonElement>("camBtn");
+let camStarting = false;
+let visionStarted = false;
+async function startCamera() {
+  if (camOk || camStarting) return;
+  camStarting = true;
   try {
     const stream = await navigator.mediaDevices.getUserMedia({
       video: { width: { ideal: W }, height: { ideal: H }, frameRate: { ideal: 30 } },
@@ -750,17 +765,39 @@ async function boot() {
     video.srcObject = stream;
     await video.play();
     camOk = true;
-  } catch (e) {
-    toast("No camera: mouse mode (click = pinch)", true);
+    camBtn.hidden = true;
+    stream.getVideoTracks()[0]?.addEventListener("ended", () => {
+      camOk = false;
+      camBtn.hidden = false;
+      $("vision").textContent = "camera disconnected · retrying when it comes back";
+    });
+    toast("Camera on");
+    if (!visionStarted) {
+      visionStarted = true;
+      $("vision").textContent = "loading hand tracking…";
+      vision
+        .init((s) => ($("vision").textContent = s))
+        .catch((e) => {
+          $("vision").textContent = "hand tracking failed to load";
+          console.error(e);
+        });
+    }
+  } catch (e: any) {
+    const name = e?.name || "Error";
+    const why =
+      name === "NotFoundError" || name === "OverconstrainedError"
+        ? "No camera found. Check the laptop's camera privacy switch / Fn key, or plug a webcam in."
+        : name === "NotAllowedError"
+          ? "Camera permission denied. Allow it in the address bar (camera icon) and retry."
+          : name === "NotReadableError"
+            ? "Camera busy: close OBS, Meet or Zoom if they are using it, then retry."
+            : `${name}: ${e?.message ?? ""}`;
+    $("vision").textContent = why;
+    camBtn.hidden = false;
+    toast(why, true);
+  } finally {
+    camStarting = false;
   }
-  requestAnimationFrame(frame);
-  if (camOk)
-    vision
-      .init((s) => ($("vision").textContent = s))
-      .catch((e) => {
-        $("vision").textContent = "hand tracking failed to load";
-        console.error(e);
-      });
 }
 boot();
 
