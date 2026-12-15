@@ -169,6 +169,7 @@ export class BurnSheet {
    * so the holes line up with where the flames are in the true-facing picture.
    */
   draw(dst: CanvasRenderingContext2D, paper: HTMLCanvasElement, dx: number, dy: number, mirror: boolean, W: number) {
+    if (!this.ashCanvas) this.prepare(); // ignited after this frame's prepare()
     const fw = this.cols * this.cell;
     const fh = this.rows * this.cell;
     const t = this.tmp.getContext("2d")!;
@@ -265,6 +266,30 @@ export class Particles {
     if (Math.random() < 0.12) this.ember(x, y);
     if (Math.random() < 0.18) this.ash(x, y);
     if (Math.random() < 0.05) this.smoke(x, y);
+  }
+
+  /** A clean fingertip flame: fire and the odd ember, no ash or smoke. */
+  torch(x: number, y: number, size = 1) {
+    if (this.ps.length > this.max) return;
+    this.ps.push({
+      k: Kind.Flame, x: x + rnd(-2.5, 2.5), y: y + rnd(-2, 3), vx: rnd(-10, 10), vy: rnd(-110, -60),
+      life: 0, max: rnd(0.22, 0.45), size: rnd(9, 17) * size, rot: 0, vr: 0, settled: 0,
+    });
+    if (Math.random() < 0.06) this.ember(x, y);
+  }
+
+  /** Sparks for a lighting or impact. */
+  burst(x: number, y: number, n = 24) {
+    for (let i = 0; i < n; i++) {
+      if (this.ps.length > this.max) return;
+      const a = Math.random() * Math.PI * 2;
+      const v = rnd(80, 320);
+      this.ps.push({
+        k: Kind.Ember, x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v - 60, life: 0, max: rnd(0.4, 1.1),
+        size: rnd(1.4, 3), rot: 0, vr: 0, settled: 0,
+      });
+    }
+    for (let i = 0; i < n / 3; i++) this.torch(x, y, 1.6);
   }
 
   ember(x: number, y: number) {

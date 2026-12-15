@@ -3,8 +3,9 @@
 **Burn The Chat · Wildcard track ("Playing with Fire").**
 
 PyroCam puts OpenUI inside your webcam. Ask a question on a video call and an old-school
-chatbot dumps a wall of text next to your face. Hold up a real lighter and the wall catches
-fire, burns, and drops ash on your shoulders. Out of the embers, an **OpenUI Lang** answer
+chatbot dumps a wall of text next to your face. Point your index finger and it catches fire,
+like a lit match. Touch the wall with it, or flick your finger to throw a fireball, and the wall
+burns and drops ash on your shoulders. No props, no lighter: you are the lighter. Out of the embers, an **OpenUI Lang** answer
 streams in as a floating glass panel that you work with bare hands: pinch buttons,
 drag sliders in the air, pick options. The panel is fireproof.
 
@@ -72,14 +73,18 @@ Virtual Camera.
 | Do this | What happens |
 | --- | --- |
 | Type a question, or press `1` `2` `3` | The wall of text streams in; the OpenUI answer streams in parallel, held back |
-| Hold a lighter flame up to the wall | It ignites at the flame tip (real-flame detection near your hands) |
-| Pinch and hold on the wall for 1 s, or press `B` | Ignites it without a lighter |
+| Point your index finger (other fingers curled) | A flame lights on your fingertip |
+| Touch the wall with the flame | It ignites where you touch it |
+| Flick the lit finger fast | Throws a fireball: it sets the wall on fire and bounces off the panel |
+| Open your hand or make a fist | The flame goes out in a puff of smoke |
+| Pinch and hold on the wall for 1 s, or press `B` | Ignites it without the flame |
 | Pinch (thumb + index) | Press buttons, toggles and chips |
 | Pinch-drag | Sliders; move the panel or the wall |
 | Pinch the panel with both hands and pull apart | Rip it in half: it burns |
 | Bring the flame near the panel | It glows. OpenUI is fireproof |
 | `D` | Panel goes behind you (person segmentation) |
-| `F` | Flame detector debug overlay |
+| `T` | Mouse torch: the mouse carries a flame (testing without a camera) |
+| `F` | Real-lighter detector debug overlay (turn on "Real lighter detection" first) |
 | Mouse | Acts as a pinch pointer, for testing without a camera |
 
 ## How it works
@@ -87,7 +92,8 @@ Virtual Camera.
 ```
 webcam ─► MediaPipe hands (pinch cursor) ─┐
        ├► selfie segmentation (depth, ash collisions)
-       └► flame detector (bright warm flickering blob above a hand)
+       ├► firebending (pointing pose → fingertip flame, fast flick → fireball)
+       └► optional real-lighter detector (bright warm flickering blob above a hand)
                                          ▼
  /api/chat (mode=wall) ─► wall of text ─► BurnSheet (cellular fire) ─► particles
  /api/chat (mode=ui)   ─► OpenUI Lang ─► lang-core runtime ─► canvas renderer
@@ -99,18 +105,19 @@ webcam ─► MediaPipe hands (pinch cursor) ─┐
 
 Files: `server.mjs` (model streaming, virtual camera), `src/main.ts` (loop, interaction,
 compositing), `src/renderer.ts`, `src/library.ts`, `src/fire.ts`, `src/vision.ts`,
-`src/flame.ts`, `src/wall.ts`, `src/replay.ts` (scripted answers).
+`src/firebend.ts`, `src/flame.ts`, `src/wall.ts`, `src/replay.ts` (scripted answers).
 
 ## 60-second demo video
 
 1. **0–8 s.** A real Meet call, PyroCam as the camera. Someone asks "what happens to our cloud bill if
    traffic triples?" A 240-word wall of text appears next to your face.
-2. **8–15 s.** You flick a lighter under it. It catches, burns upward, and ash falls on your
-   shoulders.
+2. **8–15 s.** You point your finger: a flame lights on the tip. Touch the wall (or flick a
+   fireball at it). It catches, burns upward, and ash falls on your shoulders.
 3. **15–40 s.** From the embers, the panel streams in. Pinch-drag the traffic slider:
    the bill, the chart and the database gauge recalculate live. Flip "reserved instances".
 4. **40–50 s.** Pinch "Fix the database first". The panel burns and the next one rises in its place.
 5. **50–60 s.** Split screen: your view against what the call sees, `v4l2-ctl --list-devices`
    showing `/dev/video10 PyroCam`. End on "OpenUI is fireproof."
 
-Safety: keep the flame at arm's length, away from hair and paper.
+No real fire is involved. A real lighter still works if you turn on "Real lighter detection"
+(keep it at arm's length).

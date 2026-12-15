@@ -7,6 +7,7 @@ import { PanelRenderer, PANEL_W, type Hit } from "./renderer";
 import { BurnSheet, Particles } from "./fire";
 import { Vision, dist } from "./vision";
 import { FlameDetector } from "./flame";
+import { Firebender } from "./firebend";
 import { WallPaper, WALL_W } from "./wall";
 import { streamChat, cleanUi, type ChatStream, type Msg } from "./llm";
 import { Sink } from "./sink";
@@ -34,6 +35,9 @@ video.playsInline = true;
 // ---------- systems ----------
 const vision = new Vision(W, H);
 const flames = new FlameDetector(W, H);
+flames.enabled = false; // real lighters are opt-in; firebending is the default
+const bender = new Firebender();
+let mouseTorch = false; // T: the mouse carries a flame (testing without a camera)
 const particles = new Particles();
 const panel = new PanelRenderer();
 const wallPaper = new WallPaper();
@@ -145,7 +149,7 @@ function retirePanel() {
   oldPanel = { sheet, paper, x: ui.x - 20, y: ui.y - 20 };
 }
 
-function burnWall(at?: { x: number; y: number }) {
+function burnWall(at?: { x: number; y: number }, radius = 16) {
   if (!wall.alive) return;
   if (!wall.sheet) {
     wallPaper.frozen = true;
@@ -153,7 +157,7 @@ function burnWall(at?: { x: number; y: number }) {
     wall.sheet.seedFromPaper(wallPaper.canvas);
   }
   const s = wall.sheet;
-  if (at) s.ignite(at.x - wall.x, at.y - wall.y, 16);
+  if (at) s.ignite(at.x - wall.x, at.y - wall.y, radius);
   else {
     s.ignite(WALL_W * 0.5, wallPaper.height - 8, 22);
     s.ignite(WALL_W * 0.2, wallPaper.height - 8, 14);
@@ -171,6 +175,7 @@ function clearAll() {
   ui.runtime?.unmount();
   ui.runtime = null;
   ui.tree = null;
+  bender.clear();
 }
 
 // ---------- fields: bound controls read/write the OpenUI store ----------
@@ -358,7 +363,14 @@ function step(now: number) {
       }
     }
   }
-  const flame = camOk ? flames.update(video, vision.hands) : null;
+  const real = camOk ? flames.update(video, vision.hands) : null;
+  const finger = bender.update(camOk ? vision.hands : [], now, dt);
+  const torch = mouseTorch && mouseActive && mouse.x >= 0 ? { x: mouse.x, y: mouse.y - 6, r: 18, strength: 1 } : null;
+  const flame = finger ?? torch ?? real;
+  for (const ev of bender.events) {
+    if (ev.t === "ignite") particles.burst(ev.x, ev.y, 18);
+    else if (ev.t === "out") for (let i = 0; i < 4; i++) particles.smoke(ev.x, ev.y);
+  }
   const ptrs = updatePointers(now);
 
   // ----- wall -----
@@ -416,8 +428,30 @@ function step(now: number) {
     if ((oldPanel.sheet.burning === 0 && oldPanel.sheet.started) || oldPanel.sheet.fraction > 0.93) oldPanel = null;
   }
 
-  // real flame: add glow + sparks so it reads on camera
-  if (flame) for (let i = 0; i < 2; i++) particles.flame(flame.x + (Math.random() - 0.5) * 6, flame.y + 6, flame.strength * 0.7);
+  // fingertip flame / real flame: keep it alive with particles so it reads on camera
+  if (flame && flame !== real) for (let i = 0; i < 4; i++) particles.torch(flame.x, flame.y, 1.25);
+  else if (flame) for (let i = 0; i < 2; i++) particles.flame(flame.x + (Math.random() - 0.5) * 6, flame.y + 6, flame.strength * 0.7);
+  // fireballs: ignite the wall, bounce off the fireproof panel
+  for (const b of bender.balls) {
+    // fill the gap since last frame so the trail stays continuous at any frame rate
+    const steps = Math.max(4, Math.ceil((Math.hypot(b.vx, b.vy) * dt) / 8));
+    for (let i = 0; i < steps; i++) {
+      const k = i / steps;
+      particles.torch(b.x - b.vx * dt * k + (Math.random() - 0.5) * 10, b.y - b.vy * dt * k + (Math.random() - 0.5) * 10, 1.7 - k * 0.6);
+    }
+    if (inWall(b)) {
+      burnWall(b, 30);
+      particles.burst(b.x, b.y, 30);
+      b.life = 0;
+    } else if (inPanel(b)) {
+      panel.heat = 1;
+      particles.burst(b.x, b.y, 22);
+      b.vx *= -0.5;
+      b.vy *= -0.3;
+      b.x += Math.sign(b.vx) * 24;
+      b.life = Math.min(b.life, 0.35);
+    } else if (b.x < -80 || b.x > W + 80 || b.y > H + 80) b.life = 0;
+  }
   particles.step(dt, (x, y) => vision.isPerson(x, y), H);
 
   // ----- composite -----
@@ -503,6 +537,22 @@ function compose(ctx: CanvasRenderingContext2D, mirror: boolean, flame: ReturnTy
   }
   if (oldPanel) oldPanel.sheet.draw(ctx, oldPanel.paper, oldPanel.x, oldPanel.y, mirror, W);
 
+  // a hot core under the fingertip flame and each fireball
+  const cores = [...bender.balls.map((b) => ({ x: b.x, y: b.y, r: 46 }))];
+  if (flame) cores.push({ x: flame.x, y: flame.y + 4, r: 30 });
+  if (cores.length) {
+    ctx.save();
+    ctx.globalCompositeOperation = "lighter";
+    for (const c of cores) {
+      const g = ctx.createRadialGradient(X(c.x), c.y, 0, X(c.x), c.y, c.r);
+      g.addColorStop(0, "rgba(255,240,200,0.9)");
+      g.addColorStop(0.35, "rgba(255,150,50,0.45)");
+      g.addColorStop(1, "rgba(255,80,20,0)");
+      ctx.fillStyle = g;
+      ctx.fillRect(X(c.x) - c.r, c.y - c.r, c.r * 2, c.r * 2);
+    }
+    ctx.restore();
+  }
   particles.draw(ctx, mirror, W);
 
   // hands
@@ -564,7 +614,7 @@ function compose(ctx: CanvasRenderingContext2D, mirror: boolean, flame: ReturnTy
     ctx.save();
     ctx.fillStyle = "rgba(0,0,0,0.45)";
     ctx.font = "600 15px system-ui";
-    const msg = "Ask something (type, or press 1–3) · burn the wall: lighter, pinch-and-hold, or B";
+    const msg = "Ask something (type, or press 1–3) · point your index finger to light a flame ☝️🔥";
     const tw = ctx.measureText(msg).width;
     roundedFill(ctx, W / 2 - tw / 2 - 14, H - 54, tw + 28, 32, 16);
     ctx.fillStyle = "#fff";
@@ -636,6 +686,7 @@ bindToggle("optFlame", "flameDebug");
 const sens = $<HTMLInputElement>("sens");
 sens.addEventListener("input", () => (flames.sensitivity = Number(sens.value)));
 $<HTMLInputElement>("optLighter").addEventListener("change", (e) => (flames.enabled = (e.target as HTMLInputElement).checked));
+$<HTMLInputElement>("optBend").addEventListener("change", (e) => (bender.enabled = (e.target as HTMLInputElement).checked));
 
 sinkBtn.addEventListener("click", () => (sink.status === "off" || sink.status === "error" ? sink.start() : sink.stop()));
 sink.onChange = renderHud;
@@ -702,6 +753,10 @@ window.addEventListener("keydown", (e) => {
   if (e.key === "b" || e.key === "B") burnWall();
   else if (e.key === "d" || e.key === "D") ($<HTMLInputElement>("optDepth").click());
   else if (e.key === "f" || e.key === "F") ($<HTMLInputElement>("optFlame").click());
+  else if (e.key === "t" || e.key === "T") {
+    mouseTorch = !mouseTorch;
+    toast(mouseTorch ? "Mouse torch on" : "Mouse torch off");
+  }
   else if (e.key === "Escape") clearAll();
   else if (e.key === "Enter" || e.key === "/") {
     e.preventDefault();
@@ -821,4 +876,4 @@ function escapeHtml(s: string) {
 }
 
 // dev hook for automated checks
-(window as any).pyrocam = { ask, burnWall, clearAll, followUp, state: () => ({ wall: { ...wall, sheet: !!wall.sheet, frac: wall.sheet?.fraction }, ui: { x: ui.x, y: ui.y, visible: ui.visible, gated: ui.gated, streaming: ui.streaming, shown: ui.shown, tree: !!ui.tree, hits: panel.hits.map((h) => ({ kind: h.kind, x: h.x, y: h.y, w: h.w, h: h.h, label: String(h.node.props.label ?? h.option ?? h.node.props.name ?? "") })) }, history }) };
+(window as any).pyrocam = { bender, particles, ask, burnWall, clearAll, followUp, state: () => ({ wall: { ...wall, sheet: !!wall.sheet, frac: wall.sheet?.fraction }, ui: { x: ui.x, y: ui.y, visible: ui.visible, gated: ui.gated, streaming: ui.streaming, shown: ui.shown, tree: !!ui.tree, hits: panel.hits.map((h) => ({ kind: h.kind, x: h.x, y: h.y, w: h.w, h: h.h, label: String(h.node.props.label ?? h.option ?? h.node.props.name ?? "") })) }, history }) };
